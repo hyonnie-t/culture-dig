@@ -27,6 +27,45 @@ const CIRC = ["①", "②", "③", "④", "⑤"], KOR = ["ㄱ", "ㄴ", "ㄷ", "�
 const teamOf = (id) => TEAMS.find((t) => t.id === id) || null;
 const artById = (id) => ARTIFACTS.find((a) => a.id === id);
 
+/* ───────── 확정 명단 팀(2026-11-30) ─────────
+ * 효니 «모둠 인원 맞춘다고 일부러 고쳤는데 첫 모둠으로 들어가서 2차시 혼선이 생김»: 대시보드에서 팀을 옮겨도 학생 기기에는 1차시에 고른 팀이 남아 있었다.
+ * 확정 명단(공개 mode=groupsPublic의 culture — 반·팀·번호만, 효니 담당 반)에 내 번호가 있으면 그 팀으로 바꾸고 «팀 바꾸기»를 숨긴다.
+ * 명단이 없거나(다른 선생님 반·아직 확정 전) 못 읽으면 예전처럼 칠판을 보고 고른다. 앱을 열 때·방탈출 입장 때·화면으로 돌아올 때 다시 읽는다(서버 1분 캐시). */
+function loadRosterTeam() {
+  if (S.preview || S.solo || !S.grade || !S.ban || !S.no || !CONFIG.SHEET_WEBAPP_URL) return Promise.resolve();
+  if (S.rosterBusy) return S.rosterBusy;
+  S.rosterBusy = fetch(CONFIG.SHEET_WEBAPP_URL + "?mode=groupsPublic", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((j) => {
+      if (!j || j.result !== "success") return;
+      const t = Logic.rosterTeamFor(j.culture, S.grade, S.ban, S.no);
+      const had = S.rosterTeam || "";
+      S.rosterTeam = teamOf(t) ? t : "";
+      let changed = had !== S.rosterTeam;
+      if (S.rosterTeam && S.team !== S.rosterTeam) {
+        if (S.team) S.teamMoved = { from: S.team, to: S.rosterTeam };
+        S.team = S.rosterTeam; save(); changed = true;
+      }
+      if (changed) rerenderTeam();
+    })
+    .catch(() => { /* 못 읽으면 학생이 고른 팀 그대로 */ })
+    .then(() => { S.rosterBusy = null; });
+  return S.rosterBusy;
+}
+function rerenderTeam() {
+  renderTop();
+  if (S.screen === "scrHome") renderHome();
+  else if (S.screen === "scrEscape") renderEscapeEntry();
+}
+/* 팀 줄: 명단에서 온 팀이면 «선생님 명단» 표시(옮겨졌으면 무엇에서 무엇으로), 바꾸기 단추는 학생이 고른 팀일 때만 */
+function rosterNoteHtml() {
+  if (!S.rosterTeam || S.team !== S.rosterTeam) return "";
+  const m = S.teamMoved && S.teamMoved.to === S.team ? S.teamMoved : null;
+  const f = m ? teamOf(m.from) : null, t = teamOf(S.team);
+  return m && f ? '<p class="roster-note moved">📌 선생님이 팀을 옮겼어: ' + f.emoji + " " + esc(f.id) + " → <b>" + t.emoji + " " + esc(t.id) + " 발굴단</b>. 이 팀 친구들과 모여!</p>"
+    : '<p class="roster-note">📌 선생님 명단대로 정해진 팀이야. 칠판과 다르면 선생님께 말해 줘.</p>';
+}
+
 /* ───────── 저장(새로고침 대비) ─────────
  * 팀은 모드(flex)와 상관없는 키에 둔다(모드를 바꿔도 팀은 그대로). 진행(dig·esc)은 모드별. */
 function storeKey(kind) { return "culture-dig:" + kind + (kind === "esc" && S.solo ? "-solo" : "") + ":" + S.mode + ":" + S.sid; } // 개인용 방탈출은 팀 진행과 따로 저장
@@ -145,8 +184,8 @@ function renderHome() {
   const quizDone = !!(S.quiz && S.quiz.ranking);
   if (tm) {
     box.innerHTML = '<div class="team-badge" data-team="' + esc(tm.id) + '"><span class="tb-emoji">' + tm.emoji + '</span><div><div class="tb-name">' + esc(tm.id) + ' 발굴단</div><div class="tb-sub">' + esc(tm.tool) + '</div></div></div>' +
-      '<div class="team-actions"><button type="button" class="btn ghost small" id="teamChange">팀 바꾸기 (잘못 골랐을 때)</button></div><div id="teamPick" hidden></div>';
-    $("teamChange").addEventListener("click", () => { const p = $("teamPick"); p.hidden = !p.hidden; if (!p.hidden) renderTeamPick(p); });
+      (S.rosterTeam === S.team ? rosterNoteHtml() : '<div class="team-actions"><button type="button" class="btn ghost small" id="teamChange">팀 바꾸기 (잘못 골랐을 때)</button></div><div id="teamPick" hidden></div>');
+    if ($("teamChange")) $("teamChange").addEventListener("click", () => { const p = $("teamPick"); p.hidden = !p.hidden; if (!p.hidden) renderTeamPick(p); });
   } else if (!quizDone && !S.solo) {
     box.innerHTML = '<p>먼저 짧은 성향 테스트(4문항)를 해. 선생님이 모두의 결과를 보고 <b>인원이 고르게</b> 네 팀(🖌️붓·⛏️곡괭이·🔍돋보기·🧭나침반 발굴단)으로 나눠 칠판에 띄워 줄 거야.</p>' +
       '<button type="button" class="btn primary" id="quizStart">🧭 발굴단 성향 테스트 시작</button>' +
@@ -694,10 +733,11 @@ function renderEscapeEntry() {
   if (!S.esc) S.esc = newEsc();
   if (S.esc.start) { renderRooms(); show("scrRooms"); return; }
   if (!S.esc.introSeen) { playIntro(); return; }
+  if (S.screen !== "scrEscape") loadRosterTeam(); // 입장할 때 명단을 한 번 더(1차시 뒤 옮긴 팀). 다시 그리기에서는 안 부른다
   const tm = teamOf(S.team);
   $("escFirstLine").textContent = S.solo ? "🧑 개인용(?solo=1) — 모든 전시실이 열려 있어" : "📱 내 태블릿으로 «담당 전시실» 하나를 맡는다";
   $("escTeam").innerHTML = S.solo ? "개인용: 기록 이름은 <b>" + esc(Logic.soloCode(S.sid)) + "</b>" :
-    (tm ? '우리 팀: <b>' + esc(teamTitle(tm)) + '</b> <button type="button" class="btn ghost small" id="escTeamChange">팀 바꾸기</button><div id="escTeamPick" hidden></div>' : '<span class="err">첫 화면에서 팀을 먼저 골라 줘.</span>');
+    (tm ? '우리 팀: <b>' + esc(teamTitle(tm)) + '</b>' + (S.rosterTeam === S.team ? rosterNoteHtml() : ' <button type="button" class="btn ghost small" id="escTeamChange">팀 바꾸기</button><div id="escTeamPick" hidden></div>') : '<span class="err">첫 화면에서 팀을 먼저 골라 줘.</span>');
   const rules = $("escRules"); if (rules && !rules.dataset.init) { rules.dataset.init = "1"; rules.open = !narrowScreen(); } // 규칙 칸: 폰은 접어서 시작
   const tc = $("escTeamChange"); if (tc) tc.addEventListener("click", () => { const p = $("escTeamPick"); p.hidden = !p.hidden; if (!p.hidden) renderTeamPick(p, renderEscapeEntry); });
   renderEscReview();
@@ -1192,6 +1232,7 @@ function setStudent(sid, name) {
   S.sid = String(sid || "").trim(); S.name = String(name || "").trim();
   if (/^\d{5}$/.test(S.sid)) { S.grade = Number(S.sid[0]); S.ban = Number(S.sid.slice(1, 3)); S.no = Number(S.sid.slice(3)); }
   load();
+  loadRosterTeam();
   if (S.grade && S.ban) loadPadletUrl(S.grade, S.ban).then((u) => { S.padletUrl = u; syncPadlet(); });
   const scr = new URLSearchParams(location.search).get("screen");
   FocusGuard.start({ key: (scr === "escape" ? CONFIG.GAME_ESCAPE : CONFIG.GAME_DIG) + ":" + S.sid }); // 작성 중 화면 이탈·붙여넣기 기록
@@ -1238,6 +1279,7 @@ function init() {
   $("lightbox").addEventListener("click", (e) => { if (e.target === $("lightbox")) closeLightbox(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("lightbox").hidden) closeLightbox(); });
 
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.sid) loadRosterTeam(); }); // 화면으로 돌아오면 명단 다시
   const sid = q.get("sid"), name = q.get("name");
   if (S.preview) { setStudent(sid || "preview", name || "미리보기"); route(); }
   else if (sid && name) { setStudent(sid, name); route(); }

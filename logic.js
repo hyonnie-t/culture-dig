@@ -292,7 +292,20 @@
     return list.map(function (r) { return teamKey(teamSeed, r.id); }).join("");
   }
 
+  /* 2026-11-30 효니 «모둠 인원 맞춘다고 일부러 고쳤는데 첫 모둠으로 들어가서 2차시 혼선» — 확정 명단(groupsPublic의 culture)에서 내 팀.
+   * culture = {'3-5':[{team:'붓',nums:[1,4]},…]}. 없거나 모양이 틀리면 "" (그때는 학생이 칠판을 보고 고른다). */
+  function rosterTeamFor(culture, grade, ban, no) {
+    var list = culture && typeof culture === "object" ? culture[grade + "-" + Number(ban)] : null;
+    if (!Array.isArray(list)) return "";
+    for (var i = 0; i < list.length; i++) {
+      var g = list[i];
+      if (g && Array.isArray(g.nums) && g.nums.map(Number).indexOf(Number(no)) >= 0) return String(g.team || "");
+    }
+    return "";
+  }
+
   root.Logic = {
+    rosterTeamFor: rosterTeamFor,
     pickVariant: pickVariant, hideLayout: hideLayout, comboCode: comboCode, crossSymbols: crossSymbols, crossSource: crossSource, teamKey: teamKey, vaultCode2: vaultCode2,
     seeded: seeded, shuffle: shuffle, layersFor: layersFor, roomsFor: roomsFor, artifactsOf: artifactsOf,
     blockLayout: blockLayout, nameChoices: nameChoices, quizRanking: quizRanking, parseNumbers: parseNumbers, drawTeams: drawTeams,
