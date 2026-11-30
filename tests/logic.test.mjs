@@ -379,3 +379,14 @@ test("7판 장면형: 방 데이터 — 누를 자리 10곳, 숨은 곳 3곳, �
   assert.equal(SCENE_SYMS.length, 6);
   ["flint", "key"].forEach((k) => assert.ok(SCENE_ITEMS[k]));
 });
+
+test("확정 명단 팀(2026-11-30): groupsPublic culture에서 내 번호의 팀을 찾고, 없거나 모양이 틀리면 빈 값", () => {
+  const culture = { "3-5": [{ team: "붓", nums: [1, 4] }, { team: "돋보기", nums: [2, 8] }], "3-6": [{ team: "곡괭이", nums: [2] }] };
+  assert.equal(Logic.rosterTeamFor(culture, 3, 5, 2), "돋보기");
+  assert.equal(Logic.rosterTeamFor(culture, 3, "05", 4), "붓");
+  assert.equal(Logic.rosterTeamFor(culture, 3, 6, 2), "곡괭이");
+  assert.equal(Logic.rosterTeamFor(culture, 3, 5, 3), "");
+  assert.equal(Logic.rosterTeamFor(culture, 3, 7, 1), "");
+  assert.equal(Logic.rosterTeamFor(null, 3, 5, 1), "");
+  assert.equal(Logic.rosterTeamFor({ "3-5": "x" }, 3, 5, 1), "");
+});
